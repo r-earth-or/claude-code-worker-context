@@ -1,0 +1,63 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: "https://registry.npmjs.org"
+          cache: npm
+
+      - name: Verify tag matches package.json version
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const expected = `v${pkg.version}`;
+            if (process.env.GITHUB_REF_NAME !== expected) {
+              console.error(`Tag ${process.env.GITHUB_REF_NAME} does not match ${expected}`);
+              process.exit(1);
+            }
+            console.log("Version OK:", expected);
+          '
+
+      - run: npm ci
+
+      - name: Typecheck (strict unused checks)
+        run: npx tsc --noUnusedLocals --noUnusedParameters --noEmit
+
+      - run: npm test
+
+      - name: Verify npm tarball contents
+        run: |
+          node -e '
+            const { execSync } = require("node:child_process");
+            const out = JSON.parse(execSync("npm pack --dry-run --json", { encoding: "utf8" }));
+            const files = new Set(out[0].files.map(f => f.path));
+            for (const req of ["dist/worker-plugin.js", "prompts/worker-context.md", "LICENSE", "NOTICE"]) {
+              if (!files.has(req)) {
+                console.error("Missing in tarball:", req);
+                process.exit(1);
+              }
+            }
+            console.log("Tarball OK:", files.size, "files");
+          '
+
+      - name: Publish to npm with provenance (OIDC Trusted Publishing)
+        run: npm publish --provenance --access public

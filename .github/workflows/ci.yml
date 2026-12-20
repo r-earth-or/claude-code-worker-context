@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Typecheck (strict unused checks)
+        run: npx tsc --noUnusedLocals --noUnusedParameters --noEmit
+
+      - run: npm test
+
+      - name: Verify npm tarball contents
+        run: |
+          node -e '
+            const { execSync } = require("node:child_process");
+            const out = JSON.parse(execSync("npm pack --dry-run --json", { encoding: "utf8" }));
+            const files = new Set(out[0].files.map(f => f.path));
+            for (const req of ["dist/worker-plugin.js", "prompts/worker-context.md", "LICENSE", "NOTICE"]) {
+              if (!files.has(req)) {
+                console.error("Missing in tarball:", req);
+                process.exit(1);
+              }
+            }
+            console.log("Tarball OK:", files.size, "files");
+          '
