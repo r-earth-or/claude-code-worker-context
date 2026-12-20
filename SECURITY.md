@@ -13,7 +13,7 @@
 
 Please report security vulnerabilities **privately** via GitHub Private Vulnerability Reporting under the **Security** tab of `r-earth-or/claude-code-worker-context` (**Report a vulnerability**). Do not open public issues for security bugs.
 
-For vulnerabilities affecting the center, Worker runtime, or cross-repo trust model, see the main policy in [`r-earth-or/superagent-core` SECURITY.md](https://github.com/r-earth-or/superagent-core/blob/main/SECURITY.md).
+For vulnerabilities affecting the center, Worker runtime, or cross-repo trust model, see the main policy in [`r-earth-or/cross-device-superagent` SECURITY.md](https://github.com/r-earth-or/cross-device-superagent/blob/main/SECURITY.md).
 
 ## Security Notes
 

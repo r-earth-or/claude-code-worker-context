@@ -25,7 +25,7 @@ Worker 插件默认用官方 Claude Agent SDK 驱动一个常驻的 Claude Code 
 - **`print` 模式（显式切换）**：使用 `--print --output-format stream-json --verbose` 与 `--session-id` / `--resume`，纠偏为中止子进程后 `--resume` 追加指令。
 - **受委派回合与原生回合**：带 `brief` 时通过 `--append-system-prompt` 注入受委派约定并以 `source: "center"` JSON 传入目标；`{"kind":"question"|"blocked","text":…}` 转为 Worker 等待报告。原生回合与 `attach` 注入[上下文回报提示](prompts/worker-context.md)，仅预先放行绑定固定的报告脚本 `Bash(<报告脚本> *)`。开启 `sessionBriefs` 后用户直接继续对话时每轮同步一份 `session_brief`。
 
-子进程环境会移除所有 `SUPERAGENT_*` 凭据变量。在本仓运行 `npm ci` 和 `npm test` 构建插件并验证 SDK 模式（启动、续接、纠偏、中止、运行中提问、计划审批与批准前的工具门禁）、`print` 模式与会话索引/读取功能。与中心、Worker 的联调方法见 [superagent-core](https://github.com/r-earth-or/superagent-core) 的 README。
+子进程环境会移除所有 `SUPERAGENT_*` 凭据变量。在本仓运行 `npm ci` 和 `npm test` 构建插件并验证 SDK 模式（启动、续接、纠偏、中止、运行中提问、计划审批与批准前的工具门禁）、`print` 模式与会话索引/读取功能。与中心、Worker 的联调方法见 [cross-device-superagent](https://github.com/r-earth-or/cross-device-superagent) 的 README。
 
 ## 许可证
 
