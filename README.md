@@ -1,5 +1,7 @@
 # Claude Code Worker 上下文插件
 
+> 本仓库是 [cross-device-superagent](https://github.com/r-earth-or/cross-device-superagent) 的官方 Worker 插件，用于接入本机 Claude Code。
+
 这个仓库维护 Worker 与本机 Claude Code 的接入，以及可注入执行会话的[上下文回报提示](prompts/worker-context.md)。中心持有任务，Worker 负责连接，Claude Code 的执行 agent 处理实际工作。
 
 ## 接入范围
