@@ -47,6 +47,7 @@ export function createWorkerPlugin(host: PluginHost) {
   return {
     id: plugin.id,
     harness: "claude-code",
+    label: plugin.label,
     ...(host.model && { model: host.model }),
     capabilities: plugin.capabilities,
     appearance: plugin.appearance,

@@ -1,6 +1,6 @@
 {
   "name": "@cross-device-superagent/claude-code-worker-context",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Superagent Worker plugin for Claude Code",
   "keywords": [
     "superagent",

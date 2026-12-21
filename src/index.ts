@@ -1,5 +1,5 @@
-import { spawn } from "node:child_process";
-import { accessSync, constants, readFileSync } from "node:fs";
+import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams, type SpawnOptions } from "node:child_process";
+import { accessSync, constants, readFileSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import os from "node:os";
@@ -151,6 +151,7 @@ export const APPEARANCE: PluginAppearance = {
 
 export interface ClaudeCodePlugin {
   id: "claude-code";
+  label: string;
   capabilities: string[];
   appearance: PluginAppearance;
   sessions: ClaudeSessionContext;
@@ -429,30 +430,93 @@ export function resolveSdkPermissionMode(configured?: string, explicit?: string)
   return "auto";
 }
 
+/** Case-insensitive PATH lookup (Windows environments often preserve `Path`). */
+export function pathEnvValue(env: NodeJS.ProcessEnv): string {
+  const entry = Object.entries(env).find(([key]) => key.toLowerCase() === "path");
+  return entry?.[1] ?? "";
+}
+
+function unwrapWindowsCmdShim(shimPath: string): string | null {
+  let content: string;
+  try {
+    content = readFileSync(shimPath, "utf8");
+  } catch {
+    return null;
+  }
+  const match = /["']?%~?dp0%?\\?([^"'\r\n]+?\.(?:c|m)?js)["']?/i.exec(content);
+  if (!match?.[1]) return null;
+  const candidate = path.resolve(path.dirname(shimPath), match[1].replace(/\\/g, path.sep));
+  try {
+    return statSync(candidate).isFile() ? candidate : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Resolve the configured claude command to an absolute executable path.
- * Bare names are looked up on PATH; a name that resolves nowhere is returned
- * as-is so the SDK reports the spawn failure instead of silently falling back
- * to its bundled binary.
+ * Bare names are looked up on PATH (case-insensitive on Windows); npm
+ * `.cmd`/`.bat` shims are unwrapped to their JS entrypoint when possible so
+ * Node/SDK can spawn them without `shell: true`.
  */
-function resolveExecutable(command: string, env: NodeJS.ProcessEnv): string {
-  if (path.isAbsolute(command) || command.includes(path.sep) || command.includes("/")) {
-    return command;
+export function resolveExecutable(
+  command: string,
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const isExecutableFile = (candidate: string): boolean => {
+    try {
+      if (!statSync(candidate).isFile()) return false;
+      accessSync(candidate, platform === "win32" ? constants.F_OK : constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const finalize = (candidate: string): string =>
+    platform === "win32" && /\.(cmd|bat)$/i.test(candidate)
+      ? unwrapWindowsCmdShim(candidate) ?? candidate
+      : candidate;
+
+  if (path.isAbsolute(command) || command.includes(path.sep) || command.includes("/") || command.includes("\\")) {
+    return finalize(command);
   }
-  const exts = process.platform === "win32" ? [".exe", ".cmd", ".bat", ""] : [""];
-  for (const dir of (env.PATH ?? "").split(path.delimiter)) {
+  const delim = platform === "win32" ? ";" : ":";
+  const exts = platform === "win32" ? [".exe", ".cmd", ".bat", ""] : [""];
+  for (const dir of pathEnvValue(env).split(delim)) {
     if (!dir) continue;
     for (const ext of exts) {
       const candidate = path.join(dir, command + ext);
-      try {
-        accessSync(candidate, constants.X_OK);
-        return candidate;
-      } catch {
-        // keep looking
-      }
+      if (isExecutableFile(candidate)) return finalize(candidate);
     }
   }
+  if (platform === "win32" && command.toLowerCase() === "claude") {
+    const fallback = path.join(os.homedir(), ".local", "bin", "claude.exe");
+    if (isExecutableFile(fallback)) return fallback;
+  }
   return command;
+}
+
+function spawnExecutable(
+  command: string,
+  args: string[],
+  options: SpawnOptions & { stdio: ["pipe", "pipe", "pipe"] },
+): ChildProcessWithoutNullStreams;
+function spawnExecutable(command: string, args: string[], options: SpawnOptions): ChildProcess;
+function spawnExecutable(command: string, args: string[], options: SpawnOptions): ChildProcess {
+  const exe = resolveExecutable(command, options.env ?? process.env);
+  if (process.platform === "win32") {
+    const hide = options.stdio !== "inherit";
+    if (/\.(js|mjs|cjs)$/i.test(exe)) {
+      return spawn(process.execPath, [exe, ...args], { ...options, ...(hide && { windowsHide: true }) });
+    }
+    if (/\.(cmd|bat)$/i.test(exe)) {
+      const quoted = exe.includes(" ") ? `"${exe}"` : exe;
+      return spawn(quoted, args, { ...options, shell: true, ...(hide && { windowsHide: true }) });
+    }
+    return spawn(exe, args, { ...options, ...(hide && { windowsHide: true }) });
+  }
+  return spawn(exe, args, options);
 }
 
 /** A push-based async iterable of streamed user messages (initial prompt + steers). */
@@ -705,6 +769,19 @@ export function createClaudeCodePlugin(options?: {
       ...(model && { model }),
       abortController: sessionAbort,
       pathToClaudeCodeExecutable: executable,
+      ...(process.platform === "win32" && /\.(cmd|bat)$/i.test(executable) && {
+        spawnClaudeCodeProcess: spawnOpts => {
+          const quoted = spawnOpts.command.includes(" ") ? `"${spawnOpts.command}"` : spawnOpts.command;
+          return spawn(quoted, spawnOpts.args, {
+            cwd: spawnOpts.cwd,
+            env: spawnOpts.env,
+            signal: spawnOpts.signal,
+            stdio: ["pipe", "pipe", "pipe"],
+            shell: true,
+            windowsHide: true,
+          });
+        },
+      }),
       permissionMode: planFirst ? "plan" : executionMode,
       ...(action === "start" ? { sessionId: input.harnessSessionRef } : { resume: input.harnessSessionRef }),
       ...(action === "start" && buildSessionTitle(input) ? { title: buildSessionTitle(input) } : {}),
@@ -986,7 +1063,7 @@ export function createClaudeCodePlugin(options?: {
 
     let removeAbortListener = (): void => {};
     return await new Promise<ClaudeRunOutcome>((resolve, reject) => {
-      const child = spawn(command, args, {
+      const child = spawnExecutable(command, args, {
         cwd: input.workspace,
         env,
         stdio: ["pipe", "pipe", "pipe"],
@@ -1258,7 +1335,7 @@ export function createClaudeCodePlugin(options?: {
     args.push(...buildPermissionArgs(input));
 
     return await new Promise<number>((resolve, reject) => {
-      const child = spawn(command, args, {
+      const child = spawnExecutable(command, args, {
         cwd: input.workspace,
         env: buildEnv(),
         stdio: "inherit",
@@ -1274,6 +1351,7 @@ export function createClaudeCodePlugin(options?: {
 
   return {
     id: "claude-code",
+    label: "Claude Code",
     appearance: APPEARANCE,
     capabilities: ["execute", "report", "attach", "resume", "review", "reply", "context", "test", "plan_first"],
     sessions: {

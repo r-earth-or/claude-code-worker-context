@@ -74,6 +74,7 @@ export interface SessionReadResult {
   offsetBytes: number;
   nextOffsetBytes: number;
   sourceFormat: "claude-code-jsonl";
+  offsetUnit: "bytes";
   fetchedAt: string;
 }
 
@@ -441,6 +442,7 @@ export async function readClaudeSession(
       offsetBytes: startByte,
       nextOffsetBytes: totalBytes,
       sourceFormat: "claude-code-jsonl",
+      offsetUnit: "bytes",
       fetchedAt: new Date().toISOString(),
     };
   }
@@ -519,6 +521,7 @@ export async function readClaudeSession(
     offsetBytes,
     nextOffsetBytes: Math.min(offsetBytes + scannedBytes, totalBytes),
     sourceFormat: "claude-code-jsonl",
+    offsetUnit: "bytes",
     fetchedAt: new Date().toISOString(),
   };
 }

@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createClaudeCodePlugin } from "../dist/index.js";
+import { createClaudeCodePlugin, pathEnvValue, resolveExecutable } from "../dist/index.js";
 
 /**
  * Fake of @anthropic-ai/claude-agent-sdk query(): replays a script of
@@ -423,4 +423,31 @@ test("plan_first gates every changing tool until the plan is approved and sends 
   assert.equal(await decide("Bash", { command: "printf hi > x" }), "pass", "approved plans unlock execution");
   impl.emit(success(input.harnessSessionRef, "done"));
   assert.deepEqual(await run, { summary: "done" });
+});
+
+test("pathEnvValue looks up PATH case-insensitively", () => {
+  assert.equal(pathEnvValue({ Path: "C:\\bin" }), "C:\\bin");
+  assert.equal(pathEnvValue({ PATH: "/usr/bin" }), "/usr/bin");
+  assert.equal(pathEnvValue({}), "");
+});
+
+test("resolveExecutable finds claude.exe and unwraps npm claude.cmd using Windows Path key", async t => {
+  const root = await mkdtemp(join(tmpdir(), "claude-win-bin-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const exeDir = join(root, "exe");
+  await mkdir(exeDir, { recursive: true });
+  const exePath = join(exeDir, "claude.exe");
+  await writeFile(exePath, "");
+  assert.equal(resolveExecutable("claude", { Path: exeDir }, "win32"), exePath);
+
+  const shimDir = join(root, "shim");
+  const cliPath = join(shimDir, "node_modules", "@anthropic-ai", "claude-code", "cli.js");
+  await mkdir(join(shimDir, "node_modules", "@anthropic-ai", "claude-code"), { recursive: true });
+  await writeFile(cliPath, "// fake cli");
+  await writeFile(
+    join(shimDir, "claude.cmd"),
+    '@ECHO off\r\n"%_prog%"  "%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*\r\n',
+  );
+  assert.equal(resolveExecutable("claude", { Path: shimDir }, "win32"), cliPath);
 });
