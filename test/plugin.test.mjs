@@ -10,10 +10,10 @@ import {
 } from "../dist/index.js";
 
 test("native launch binds the session, treats a goal as data and withholds center credentials",
-  { skip: process.platform === "win32" && "uses a POSIX executable fixture" }, async t => {
+  async t => {
     const workspace = await mkdtemp(join(tmpdir(), "m1-plugin-"));
     t.after(() => rm(workspace, { recursive: true, force: true }));
-    const command = join(workspace, "claude-fixture");
+    const command = join(workspace, "claude-fixture.cjs");
     const program = `#!/usr/bin/env node
 const args = process.argv.slice(2);
 const session_id = args[args.indexOf('--session-id') + 1];
@@ -71,7 +71,7 @@ process.stdin.on('end', () => {
 test("CLI failures preserve diagnostics separately from the public summary", async t => {
   const workspace = await mkdtemp(join(tmpdir(), "m1-plugin-error-"));
   t.after(() => rm(workspace, { recursive: true, force: true }));
-  const command = join(workspace, "claude-fixture");
+  const command = join(workspace, "claude-fixture.cjs");
   await writeFile(command, `#!/usr/bin/env node
 const session_id = process.argv[process.argv.indexOf("--session-id") + 1];
 console.log(JSON.stringify({type: "system", subtype: "init", session_id}));
@@ -104,7 +104,7 @@ function setEnvironment(t, key, value) {
 async function automatedFixture(t) {
   const workspace = await mkdtemp(join(tmpdir(), "claude-brief-"));
   t.after(() => rm(workspace, { recursive: true, force: true }));
-  const command = join(workspace, "claude-fixture");
+  const command = join(workspace, "claude-fixture.cjs");
   await writeFile(command, `#!/usr/bin/env node
 const args = process.argv.slice(2);
 const sessionFlag = args.includes("--resume") ? "--resume" : "--session-id";
